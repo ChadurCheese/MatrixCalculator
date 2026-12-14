@@ -10,7 +10,8 @@ public class Main extends Application {
         primaryStage.setTitle("Matrix Calculator");
 
         MatrixCalculatorUI calculator = new MatrixCalculatorUI();
-        Scene scene = new Scene(calculator, 1200, 700);
+        Scene scene = new Scene(calculator, 1280, 800);
+        scene.getStylesheets().add(getClass().getResource("/styles/app.css").toExternalForm());
 
         try {
             primaryStage.getIcons().add(new Image(

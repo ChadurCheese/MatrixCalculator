@@ -1,126 +1,134 @@
 package ui;
 
-import javafx.geometry.Insets;
+import core.MatrixException;
+import core.NumberFormatter;
+import core.Operation;
+
+import javafx.geometry.Pos;
 import javafx.scene.control.*;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 
 public class OperationPanel extends VBox {
-    private ComboBox<String> operationCombo;
-    private Button calculateButton;
-    private Button clearButton;
-    private Spinner<Double> scalarSpinner;
-    private Spinner<Integer> exponentSpinner;
-    private Label scalarLabel;
-    private Label exponentLabel;
-
-    private OperationListener listener;
-
-    public interface OperationListener {
-        void onOperationSelected(String operation, double scalar, int exponent);
-        void onClear();
+    public interface Listener {
+        void onCalculate(Operation op);
+        void onReset();
+        void onOperationChanged(Operation op);
     }
+
+    private final ComboBox<Operation> combo = new ComboBox<>();
+    private final Label description = new Label();
+    private final Label uses = new Label();
+    private final TextField scalarField = new TextField("1");
+    private final HBox scalarRow;
+    private final Spinner<Integer> exponentSpinner = new Spinner<>(-20, 20, 2);
+    private final HBox exponentRow;
+    private Listener listener;
 
     public OperationPanel() {
-        initComponents();
-    }
+        getStyleClass().add("card");
+        setSpacing(10);
 
-    private void initComponents() {
-        setSpacing(8);
-        setPadding(new Insets(8));
-        setStyle("-fx-border-color: #d0d0d0; -fx-border-radius: 4;");
+        Label title = new Label("Operation");
+        title.getStyleClass().add("card-title");
 
-        Label selectLabel = new Label("Select Operation:");
+        combo.getItems().addAll(Operation.values());
+        combo.setMaxWidth(Double.MAX_VALUE);
 
-        String[] operations = {
-            "Addition (A + B)",
-            "Subtraction (A - B)",
-            "Multiplication (A × B)",
-            "Scalar Multiplication",
-            "Transpose (Aᵀ)",
-            "Inverse (A⁻¹)",
-            "Dot Product",
-            "Determinant (det(A))",
-            "Power (Aⁿ)",
-            "Trace"
-        };
+        description.getStyleClass().add("hint");
+        description.setWrapText(true);
+        uses.getStyleClass().add("hint");
 
-        operationCombo = new ComboBox<>();
-        operationCombo.getItems().addAll(operations);
-        operationCombo.getSelectionModel().selectFirst();
-        operationCombo.setMaxWidth(Double.MAX_VALUE);
-        operationCombo.setOnAction(e -> updateControls());
+        scalarField.setPrefWidth(100);
+        scalarField.textProperty().addListener((o, a, b) -> validateScalar());
+        scalarRow = new HBox(8, new Label("Scalar k"), scalarField);
+        scalarRow.setAlignment(Pos.CENTER_LEFT);
 
-        scalarLabel = new Label("Scalar:");
-        scalarSpinner = new Spinner<>(-100.0, 100.0, 1.0, 0.5);
-        scalarSpinner.setEditable(true);
-        scalarLabel.setVisible(false);
-        scalarLabel.setManaged(false);
-        scalarSpinner.setVisible(false);
-        scalarSpinner.setManaged(false);
+        MatrixInputPanel.configureIntSpinner(exponentSpinner, true);
+        exponentSpinner.setPrefWidth(100);
+        exponentRow = new HBox(8, new Label("Exponent n"), exponentSpinner);
+        exponentRow.setAlignment(Pos.CENTER_LEFT);
 
-        exponentLabel = new Label("Exponent:");
-        exponentSpinner = new Spinner<>(-10, 10, 2);
-        exponentSpinner.setEditable(true);
-        exponentLabel.setVisible(false);
-        exponentLabel.setManaged(false);
-        exponentSpinner.setVisible(false);
-        exponentSpinner.setManaged(false);
-
-        calculateButton = new Button("Calculate");
-        calculateButton.setStyle("-fx-base: #4682b4; -fx-font-weight: bold;");
-        calculateButton.setMaxWidth(Double.MAX_VALUE);
-
-        clearButton = new Button("Reset");
-        clearButton.setStyle("-fx-base: #dc143c;");
-        clearButton.setMaxWidth(Double.MAX_VALUE);
-
-        calculateButton.setOnAction(e -> performCalculation());
-        clearButton.setOnAction(e -> {
-            if (listener != null) {
-                listener.onClear();
-            }
+        Button calculate = new Button("Calculate");
+        calculate.getStyleClass().add("primary");
+        calculate.setMaxWidth(Double.MAX_VALUE);
+        calculate.setDefaultButton(false);
+        calculate.setOnAction(e -> {
+            if (listener != null) listener.onCalculate(getSelectedOperation());
         });
 
-        getChildren().addAll(
-            selectLabel, operationCombo,
-            scalarLabel, scalarSpinner,
-            exponentLabel, exponentSpinner,
-            calculateButton, clearButton
-        );
+        Button reset = new Button("Reset");
+        reset.getStyleClass().add("danger");
+        reset.setMaxWidth(Double.MAX_VALUE);
+        reset.setOnAction(e -> {
+            if (listener != null) listener.onReset();
+        });
+
+        VBox.setVgrow(reset, Priority.NEVER);
+        getChildren().addAll(title, combo, description, uses, scalarRow, exponentRow, calculate, reset);
+
+        combo.valueProperty().addListener((o, a, op) -> updateForOperation(op));
+        combo.getSelectionModel().selectFirst();
+        updateForOperation(combo.getValue());
     }
 
-    private void updateControls() {
-        String selected = operationCombo.getSelectionModel().getSelectedItem();
-        if (selected == null) return;
-
-        boolean showScalar = selected.contains("Scalar");
-        boolean showExponent = selected.contains("Power");
-
-        scalarLabel.setVisible(showScalar);
-        scalarLabel.setManaged(showScalar);
-        scalarSpinner.setVisible(showScalar);
-        scalarSpinner.setManaged(showScalar);
-
-        exponentLabel.setVisible(showExponent);
-        exponentLabel.setManaged(showExponent);
-        exponentSpinner.setVisible(showExponent);
-        exponentSpinner.setManaged(showExponent);
+    private void updateForOperation(Operation op) {
+        if (op == null) return;
+        description.setText(op.description());
+        uses.setText(op.needsB() ? "Uses: A and B" : "Uses: A");
+        setShown(scalarRow, op.param() == Operation.Param.SCALAR);
+        setShown(exponentRow, op.param() == Operation.Param.EXPONENT);
+        if (listener != null) listener.onOperationChanged(op);
     }
 
-    private void performCalculation() {
-        if (listener != null) {
-            String operation = operationCombo.getSelectionModel().getSelectedItem();
-            double scalar = scalarSpinner.getValue();
-            int exponent = exponentSpinner.getValue();
-            listener.onOperationSelected(operation, scalar, exponent);
+    private static void setShown(javafx.scene.Node n, boolean shown) {
+        n.setManaged(shown);
+        n.setVisible(shown);
+    }
+
+    private boolean validateScalar() {
+        boolean ok = true;
+        try {
+            NumberFormatter.parse(scalarField.getText());
+        } catch (NumberFormatException e) {
+            ok = false;
+        }
+        scalarField.pseudoClassStateChanged(MatrixInputPanel.INVALID, !ok);
+        return ok;
+    }
+
+    public void setListener(Listener l) {
+        this.listener = l;
+        if (l != null && getSelectedOperation() != null) l.onOperationChanged(getSelectedOperation());
+    }
+
+    public void setSelectedOperation(Operation op) {
+        combo.setValue(op);
+    }
+
+    public void reset() {
+        combo.getSelectionModel().selectFirst();
+        scalarField.setText("1");
+        exponentSpinner.getValueFactory().setValue(2);
+    }
+
+    public Operation getSelectedOperation() {
+        return combo.getValue();
+    }
+
+    public double getScalar() {
+        try {
+            return NumberFormatter.parse(scalarField.getText());
+        } catch (NumberFormatException e) {
+            scalarField.pseudoClassStateChanged(MatrixInputPanel.INVALID, true);
+            throw new MatrixException("Scalar k is not a valid number");
         }
     }
 
-    public void setOperationListener(OperationListener listener) {
-        this.listener = listener;
-    }
-
-    public String getSelectedOperation() {
-        return operationCombo.getSelectionModel().getSelectedItem();
+    public int getExponent() {
+        exponentSpinner.getValueFactory().setValue(
+                exponentSpinner.getValueFactory().getConverter().fromString(exponentSpinner.getEditor().getText()));
+        return exponentSpinner.getValue();
     }
 }

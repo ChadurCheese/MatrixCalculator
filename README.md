@@ -3,7 +3,11 @@
 A comprehensive Java desktop application for performing matrix operations with a modern interface.
 
 ## ✨ Features
-- **Matrix Operations**: Addition, subtraction, multiplication, transpose, inverse, determinant, dot product, power, trace
+- **Matrix Operations**: Addition, subtraction, multiplication, scalar multiplication, transpose, inverse, determinant, dot product, power, trace, rank, reduced row echelon form (RREF) and solving linear systems (A·X = B)
+- **Step-by-Step Display**: See each row operation for inverse, RREF and solve
+- **Light/Dark Themes**: Switch between light and dark appearance
+- **Fraction Display**: Show results as exact fractions (e.g. 1/2) or decimals
+- **Keyboard Shortcuts**: Arrow keys / Enter move between cells, Ctrl/Cmd+Enter calculates
 - **Modern UI**: Clean flat design with single-cell selection and smart number formatting
 - **User-Friendly**: Interactive tables, resize functionality, random fill, and clear options
 - **Error Handling**: Clear error messages with troubleshooting tips
@@ -35,6 +39,11 @@ A comprehensive Java desktop application for performing matrix operations with a
 1. **Enter matrices** in the A and B tables (use Resize, Random Fill, or Clear buttons)
 2. **Select an operation** from the dropdown menu
 3. **Click Calculate** to see results in the right panel
+
+## 🧪 Running tests
+```bash
+mvn test
+```
 
 ## 🛠️ Requirements
 - Java 21 or higher for the desktop app (`mvn javafx:run`)

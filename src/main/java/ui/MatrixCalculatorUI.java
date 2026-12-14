@@ -1,90 +1,95 @@
 package ui;
 
 import core.Matrix;
-import core.MatrixOperations;
 import core.MatrixException;
+import core.Operation;
+import core.OperationResult;
 
-import javafx.geometry.HPos;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
-import javafx.geometry.VPos;
+import javafx.geometry.Orientation;
+import javafx.geometry.Pos;
+import javafx.scene.Parent;
 import javafx.scene.control.*;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.ColumnConstraints;
-import javafx.scene.layout.GridPane;
-import javafx.scene.layout.RowConstraints;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
+import com.jpro.webapi.WebAPI;
 
 public class MatrixCalculatorUI extends BorderPane {
+    private static final String CSS = "/styles/app.css";
+
     private MatrixInputPanel matrixAPanel;
     private MatrixInputPanel matrixBPanel;
     private OperationPanel operationPanel;
     private MatrixDisplayPanel resultPanel;
+    private Label statusBar;
+    private boolean dark = false;
 
     public MatrixCalculatorUI() {
         initUI();
     }
 
     private void initUI() {
-        MenuBar menuBar = createMenuBar();
-        setTop(menuBar);
+        setTop(createMenuBar());
 
         matrixAPanel = new MatrixInputPanel("Matrix A");
         matrixBPanel = new MatrixInputPanel("Matrix B");
         operationPanel = new OperationPanel();
         resultPanel = new MatrixDisplayPanel();
 
-        operationPanel.setOperationListener(new OperationPanel.OperationListener() {
-            @Override
-            public void onOperationSelected(String operation, double scalar, int exponent) {
-                performOperation(operation, scalar, exponent);
-            }
+        operationPanel.setListener(new OperationPanel.Listener() {
+            @Override public void onCalculate(Operation op) { calculate(op); }
+            @Override public void onReset() { clearAll(); }
+            @Override public void onOperationChanged(Operation op) { matrixBPanel.setActive(op.needsB()); }
+        });
+        matrixBPanel.setActive(operationPanel.getSelectedOperation().needsB());
 
-            @Override
-            public void onClear() {
-                clearAll();
+        resultPanel.setOnUseAsA(() -> resultPanel.getResultMatrix().ifPresent(matrixAPanel::setMatrix));
+        resultPanel.setOnUseAsB(() -> resultPanel.getResultMatrix().ifPresent(matrixBPanel::setMatrix));
+
+        Button swap = new Button("⇄");
+        swap.getStyleClass().add("ghost");
+        swap.setTooltip(new Tooltip("Swap A and B"));
+        swap.setOnAction(e -> swapMatrices());
+
+        HBox.setHgrow(matrixAPanel, Priority.ALWAYS);
+        HBox.setHgrow(matrixBPanel, Priority.ALWAYS);
+        HBox inputs = new HBox(12, matrixAPanel, swap, matrixBPanel);
+        inputs.setAlignment(Pos.CENTER);
+        inputs.setFillHeight(true);
+        ScrollPane inputScroll = new ScrollPane(inputs);
+        inputScroll.setFitToWidth(true);
+        inputScroll.setFitToHeight(true);
+        inputScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+
+        SplitPane split = new SplitPane(inputScroll, resultPanel);
+        split.setOrientation(Orientation.VERTICAL);
+        split.setDividerPositions(0.5);
+        HBox.setHgrow(split, Priority.ALWAYS);
+
+        operationPanel.setPrefWidth(300);
+        operationPanel.setMinWidth(300);
+
+        VBox right = new VBox(operationPanel);
+        HBox center = new HBox(16, split, right);
+        center.setPadding(new Insets(16));
+        setCenter(center);
+
+        statusBar = new Label("Ready");
+        statusBar.getStyleClass().add("status-bar");
+        statusBar.setMaxWidth(Double.MAX_VALUE);
+        setBottom(statusBar);
+
+        addEventFilter(KeyEvent.KEY_PRESSED, e -> {
+            if ((e.isControlDown() || e.isMetaDown()) && e.getCode() == KeyCode.ENTER) {
+                calculate(operationPanel.getSelectedOperation());
+                e.consume();
             }
         });
-
-        GridPane mainPanel = new GridPane();
-        mainPanel.setHgap(10);
-        mainPanel.setVgap(10);
-        mainPanel.setPadding(new Insets(10));
-
-        ColumnConstraints colA = new ColumnConstraints();
-        colA.setPercentWidth(30);
-        ColumnConstraints colCenter = new ColumnConstraints();
-        colCenter.setPercentWidth(40);
-        ColumnConstraints colB = new ColumnConstraints();
-        colB.setPercentWidth(30);
-        mainPanel.getColumnConstraints().addAll(colA, colCenter, colB);
-
-        RowConstraints rowTop = new RowConstraints();
-        rowTop.setPercentHeight(25);
-        RowConstraints rowBottom = new RowConstraints();
-        rowBottom.setPercentHeight(75);
-        mainPanel.getRowConstraints().addAll(rowTop, rowBottom);
-
-        mainPanel.add(matrixAPanel, 0, 0, 1, 2);
-        mainPanel.add(operationPanel, 1, 0);
-        mainPanel.add(resultPanel, 1, 1);
-        mainPanel.add(matrixBPanel, 2, 0, 1, 2);
-
-        GridPane.setHalignment(matrixAPanel, HPos.CENTER);
-        GridPane.setValignment(matrixAPanel, VPos.TOP);
-        GridPane.setFillWidth(matrixAPanel, true);
-        GridPane.setFillHeight(matrixAPanel, true);
-        GridPane.setFillWidth(matrixBPanel, true);
-        GridPane.setFillHeight(matrixBPanel, true);
-        GridPane.setFillWidth(operationPanel, true);
-        GridPane.setFillHeight(operationPanel, true);
-        GridPane.setFillWidth(resultPanel, true);
-        GridPane.setFillHeight(resultPanel, true);
-
-        setCenter(mainPanel);
-
-        Label statusBar = new Label(" Ready");
-        statusBar.setPadding(new Insets(4));
-        statusBar.setStyle("-fx-border-color: #d0d0d0; -fx-border-width: 1 0 0 0;");
-        setBottom(statusBar);
     }
 
     private MenuBar createMenuBar() {
@@ -93,9 +98,12 @@ public class MatrixCalculatorUI extends BorderPane {
         Menu fileMenu = new Menu("File");
         MenuItem newItem = new MenuItem("New");
         newItem.setOnAction(e -> clearAll());
-        MenuItem exitItem = new MenuItem("Exit");
-        exitItem.setOnAction(e -> System.exit(0));
-        fileMenu.getItems().addAll(newItem, new SeparatorMenuItem(), exitItem);
+        fileMenu.getItems().add(newItem);
+        if (!WebAPI.isBrowser()) {
+            MenuItem exitItem = new MenuItem("Exit");
+            exitItem.setOnAction(e -> Platform.exit());
+            fileMenu.getItems().addAll(new SeparatorMenuItem(), exitItem);
+        }
 
         Menu examplesMenu = new Menu("Examples");
         MenuItem identity2x2 = new MenuItem("2x2 Identity Matrix");
@@ -106,6 +114,11 @@ public class MatrixCalculatorUI extends BorderPane {
         systemEq.setOnAction(e -> loadExample("system"));
         examplesMenu.getItems().addAll(identity2x2, random3x3, systemEq);
 
+        Menu viewMenu = new Menu("View");
+        CheckMenuItem darkItem = new CheckMenuItem("Dark mode");
+        darkItem.selectedProperty().addListener((o, a, on) -> setDark(on));
+        viewMenu.getItems().add(darkItem);
+
         Menu helpMenu = new Menu("Help");
         MenuItem helpItem = new MenuItem("Help Contents");
         helpItem.setOnAction(e -> showHelpDialog());
@@ -113,113 +126,102 @@ public class MatrixCalculatorUI extends BorderPane {
         aboutItem.setOnAction(e -> showAboutDialog());
         helpMenu.getItems().addAll(helpItem, new SeparatorMenuItem(), aboutItem);
 
-        menuBar.getMenus().addAll(fileMenu, examplesMenu, helpMenu);
+        menuBar.getMenus().addAll(fileMenu, examplesMenu, viewMenu, helpMenu);
         return menuBar;
     }
 
-    private void performOperation(String operation, double scalar, int exponent) {
+    private void setDark(boolean on) {
+        dark = on;
+        Parent root = getScene() != null ? getScene().getRoot() : this;
+        if (on) {
+            if (!root.getStyleClass().contains("dark")) root.getStyleClass().add("dark");
+        } else {
+            root.getStyleClass().remove("dark");
+        }
+    }
+
+    private void calculate(Operation op) {
         try {
-            Matrix A = new Matrix(matrixAPanel.getMatrixData());
-            Matrix B = null;
+            Matrix a = matrixAPanel.getMatrix();
+            Matrix b = op.needsB() ? matrixBPanel.getMatrix() : null;
+            double scalar = op.param() == Operation.Param.SCALAR ? operationPanel.getScalar() : 0;
+            int exponent = op.param() == Operation.Param.EXPONENT ? operationPanel.getExponent() : 0;
 
-            if (!operation.contains("Transpose") &&
-                !operation.contains("Inverse") &&
-                !operation.contains("Determinant") &&
-                !operation.contains("Trace")) {
-                B = new Matrix(matrixBPanel.getMatrixData());
-            }
+            long start = System.nanoTime();
+            OperationResult result = op.apply(a, b, scalar, exponent);
+            long ms = (System.nanoTime() - start) / 1_000_000;
 
-            Matrix result = null;
-            double doubleResult = 0;
-            String resultStr = "";
-
-            switch (operation) {
-                case "Addition (A + B)":
-                    result = MatrixOperations.add(A, B);
-                    resultStr = result.toString();
-                    break;
-
-                case "Subtraction (A - B)":
-                    result = MatrixOperations.subtract(A, B);
-                    resultStr = result.toString();
-                    break;
-
-                case "Multiplication (A × B)":
-                    result = MatrixOperations.multiply(A, B);
-                    resultStr = result.toString();
-                    break;
-
-                case "Scalar Multiplication":
-                    result = MatrixOperations.scalarMultiply(A, scalar);
-                    resultStr = "Scalar: " + scalar + "\n\nResult:\n" + result.toString();
-                    break;
-
-                case "Transpose (Aᵀ)":
-                    result = MatrixOperations.transpose(A);
-                    resultStr = "Original:\n" + A.toString() + "\nTranspose:\n" + result.toString();
-                    break;
-
-                case "Inverse (A⁻¹)":
-                    result = MatrixOperations.inverse(A);
-                    resultStr = "Original:\n" + A.toString() +
-                               "\nInverse:\n" + result.toString() +
-                               "\n\nVerification (A × A⁻¹):\n" +
-                               MatrixOperations.multiply(A, result).toString();
-                    break;
-
-                case "Dot Product":
-                    doubleResult = MatrixOperations.dotProduct(A, B);
-                    resultStr = String.format("Dot Product: %.4f", doubleResult);
-                    break;
-
-                case "Determinant (det(A))":
-                    doubleResult = MatrixOperations.determinant(A);
-                    resultStr = String.format("Determinant: %.4f", doubleResult);
-                    break;
-
-                case "Power (Aⁿ)":
-                    result = MatrixOperations.power(A, exponent);
-                    resultStr = "Exponent: " + exponent + "\n\nResult:\n" + result.toString();
-                    break;
-
-                case "Trace":
-                    doubleResult = MatrixOperations.trace(A);
-                    resultStr = String.format("Trace: %.4f", doubleResult);
-                    break;
-            }
-
-            resultPanel.displayResult(operation, resultStr);
-
-        } catch (MatrixException e) {
-            resultPanel.displayError(operation, e.getMessage());
+            resultPanel.showResult(result);
+            statusBar.setText("Computed " + op.displayName() + " in " + ms + " ms");
+        } catch (MatrixException | NumberFormatException e) {
+            resultPanel.showError(op, e.getMessage());
+            statusBar.setText("Error: " + e.getMessage());
         } catch (Exception e) {
-            resultPanel.displayError(operation, "Unexpected error: " + e.getMessage());
-            e.printStackTrace();
+            resultPanel.showError(op, "Unexpected error: " + e.getMessage());
+            statusBar.setText("Error: Unexpected error: " + e.getMessage());
+        }
+    }
+
+    private void swapMatrices() {
+        try {
+            Matrix a = matrixAPanel.getMatrix();
+            Matrix b = matrixBPanel.getMatrix();
+            matrixAPanel.setMatrix(b);
+            matrixBPanel.setMatrix(a);
+            statusBar.setText("Swapped A and B");
+        } catch (MatrixException e) {
+            statusBar.setText("Error: " + e.getMessage());
         }
     }
 
     private void clearAll() {
-        matrixAPanel.setMatrixData(new double[][]{{0, 0}, {0, 0}});
-        matrixBPanel.setMatrixData(new double[][]{{0, 0}, {0, 0}});
+        Matrix zero = new Matrix(2, 2);
+        matrixAPanel.setMatrix(zero);
+        matrixBPanel.setMatrix(zero);
+        operationPanel.reset();
         resultPanel.clear();
+        statusBar.setText("Ready");
     }
 
     private void loadExample(String example) {
         switch (example) {
-            case "identity2x2":
-                matrixAPanel.setMatrixData(new double[][]{{1, 0}, {0, 1}});
-                matrixBPanel.setMatrixData(new double[][]{{2, 1}, {1, 2}});
-                break;
+            case "identity2x2" -> {
+                matrixAPanel.setMatrix(new Matrix(new double[][]{{1, 0}, {0, 1}}));
+                matrixBPanel.setMatrix(new Matrix(new double[][]{{2, 1}, {1, 2}}));
+            }
+            case "random3x3" -> {
+                matrixAPanel.setMatrix(randomInts(3));
+                matrixBPanel.setMatrix(randomInts(3));
+            }
+            case "system" -> {
+                matrixAPanel.setMatrix(new Matrix(new double[][]{{2, 1}, {1, 2}}));
+                matrixBPanel.setMatrix(new Matrix(new double[][]{{5}, {4}}));
+                operationPanel.setSelectedOperation(Operation.SOLVE);
+            }
+            default -> { }
+        }
+    }
 
-            case "random3x3":
-                matrixAPanel.setMatrixData(Matrix.random(3, 3, -5, 5).getData());
-                matrixBPanel.setMatrixData(Matrix.random(3, 3, -5, 5).getData());
-                break;
+    private static Matrix randomInts(int n) {
+        Matrix m = Matrix.random(n, n, -5, 5);
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++)
+                m.set(i, j, Math.round(m.get(i, j)));
+        return m;
+    }
 
-            case "system":
-                matrixAPanel.setMatrixData(new double[][]{{2, 1}, {1, 2}});
-                matrixBPanel.setMatrixData(new double[][]{{5}, {4}});
-                break;
+    private void styleDialog(Dialog<?> dialog) {
+        DialogPane pane = dialog.getDialogPane();
+        pane.getStylesheets().add(getClass().getResource(CSS).toExternalForm());
+        if (dark) {
+            pane.getStyleClass().add("dark");
+            // The class must apply to the scene root once the dialog scene exists.
+            pane.sceneProperty().addListener((o, a, scene) -> {
+                if (scene != null && !scene.getRoot().getStyleClass().contains("dark")) {
+                    scene.getRoot().getStyleClass().add("dark");
+                }
+            });
+            if (pane.getScene() != null) pane.getScene().getRoot().getStyleClass().add("dark");
         }
     }
 
@@ -231,40 +233,33 @@ public class MatrixCalculatorUI extends BorderPane {
             "Matrix Calculator\n" +
             "Version 1.0\n\n" +
             "A comprehensive matrix operations calculator\n" +
-            "Supporting addition, multiplication, transpose,\n" +
-            "inverse, determinant, and more!\n\n" +
+            "with step-by-step solutions.\n\n" +
             "Created with JavaFX"
         );
+        styleDialog(alert);
         alert.showAndWait();
     }
 
     private void showHelpDialog() {
-        String helpText = "Matrix Calculator Help\n\n" +
-                         "1. Enter matrix values in the input tables\n" +
-                         "2. Use the resize controls to change matrix dimensions\n" +
-                         "3. Select an operation from the dropdown\n" +
-                         "4. Click Calculate to perform the operation\n" +
-                         "5. Results appear in the Result panel\n\n" +
-                         "Supported Operations:\n" +
-                         "- Addition & Subtraction\n" +
-                         "- Matrix Multiplication\n" +
-                         "- Scalar Multiplication\n" +
-                         "- Transpose\n" +
-                         "- Inverse\n" +
-                         "- Dot Product\n" +
-                         "- Determinant\n" +
-                         "- Matrix Power\n" +
-                         "- Trace";
+        StringBuilder sb = new StringBuilder("Operations\n\n");
+        for (Operation op : Operation.values()) {
+            sb.append(op.displayName()).append("  [").append(op.symbol()).append("]\n")
+              .append("    ").append(op.description()).append("\n");
+        }
+        sb.append("\nKeyboard shortcuts\n\n")
+          .append("  Arrow keys / Enter   move between matrix cells\n")
+          .append("  Ctrl/Cmd + Enter     calculate\n");
 
-        TextArea textArea = new TextArea(helpText);
+        TextArea textArea = new TextArea(sb.toString());
         textArea.setEditable(false);
-        textArea.setFont(javafx.scene.text.Font.font("Monospaced", 12));
-        textArea.setPrefSize(400, 300);
+        textArea.setWrapText(true);
+        textArea.setPrefSize(560, 460);
 
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
         alert.setTitle("Help");
         alert.setHeaderText(null);
         alert.getDialogPane().setContent(textArea);
+        styleDialog(alert);
         alert.showAndWait();
     }
 }

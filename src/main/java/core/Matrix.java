@@ -1,9 +1,11 @@
 package core;
 
-//import java.util.Arrays;
+import java.util.Objects;
 import java.util.Random;
 
 public class Matrix {
+    private static final Random RANDOM = new Random();
+
     private double[][] data;
     private int rows;
     private int cols;
@@ -19,24 +21,35 @@ public class Matrix {
     
     public Matrix(double[][] data) {
         if (data == null || data.length == 0) {
-            throw new MatrixException("Invalid matrix data");
+            throw new MatrixException("Matrix data must not be empty");
+        }
+        if (data[0] == null || data[0].length == 0) {
+            throw new MatrixException("Matrix must have at least one column");
         }
         this.rows = data.length;
         this.cols = data[0].length;
         this.data = new double[rows][cols];
-        
+
         for (int i = 0; i < rows; i++) {
+            if (data[i] == null) {
+                throw new MatrixException("Row " + (i + 1) + " is missing");
+            }
             if (data[i].length != cols) {
-                throw new MatrixException("All rows must have the same number of columns");
+                throw new MatrixException("All rows must have the same number of columns (row "
+                        + (i + 1) + " has " + data[i].length + ", expected " + cols + ")");
             }
             System.arraycopy(data[i], 0, this.data[i], 0, cols);
         }
     }
-    
+
     // Getters
     public int getRows() { return rows; }
     public int getCols() { return cols; }
-    public double[][] getData() { return data; }
+    public double[][] getData() {
+        double[][] copy = new double[rows][];
+        for (int i = 0; i < rows; i++) copy[i] = data[i].clone();
+        return copy;
+    }
     public double get(int row, int col) { return data[row][col]; }
     public void set(int row, int col, double value) { data[row][col] = value; }
     
@@ -57,10 +70,9 @@ public class Matrix {
     // Create random matrix
     public static Matrix random(int rows, int cols, double min, double max) {
         Matrix result = new Matrix(rows, cols);
-        Random rand = new Random();
         for (int i = 0; i < rows; i++) {
             for (int j = 0; j < cols; j++) {
-                result.set(i, j, min + (max - min) * rand.nextDouble());
+                result.set(i, j, min + (max - min) * RANDOM.nextDouble());
             }
         }
         return result;
@@ -74,18 +86,31 @@ public class Matrix {
     // Matrix to string
     @Override
     public String toString() {
+        String[][] cells = new String[rows][cols];
+        int width = 0;
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                cells[i][j] = NumberFormatter.format(data[i][j], NumberFormatter.Mode.DECIMAL, 4);
+                width = Math.max(width, cells[i][j].length());
+            }
+        }
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < rows; i++) {
             sb.append("[");
             for (int j = 0; j < cols; j++) {
-                sb.append(String.format("%10.4f", data[i][j]));
+                sb.append(" ".repeat(width - cells[i][j].length())).append(cells[i][j]);
                 if (j < cols - 1) sb.append(", ");
             }
             sb.append("]\n");
         }
         return sb.toString();
     }
-    
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(rows, cols);
+    }
+
     // Check if matrix is square
     public boolean isSquare() {
         return rows == cols;
